@@ -1,4 +1,4 @@
-"""Fetches a URL and returns a content hash. None means the fetch failed."""
+"""Fetches a URL and returns a stable content hash. None means the fetch failed."""
 import hashlib
 import logging
 from typing import Optional
