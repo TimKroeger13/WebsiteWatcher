@@ -41,6 +41,11 @@ def main() -> None:
             ],
         },
         fallbacks=[CommandHandler("cancel", handlers["cancel"])],
+        # A user who abandons the conversation (sends another command instead
+        # of a number) would otherwise be stuck: /deleteurl would no longer
+        # match anything and fall through to the unknown-command handler.
+        allow_reentry=True,
+        conversation_timeout=120,
     )
 
     app.add_handler(CommandHandler("start", handlers["start"]))

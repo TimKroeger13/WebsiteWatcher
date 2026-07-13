@@ -9,7 +9,7 @@ Inspired by [flathunters/flathunter](https://github.com/flathunters/flathunter),
 ## How it works
 
 - The bot exposes 6 commands on Telegram (see [Commands](#commands)).
-- Every URL you add is fetched once an hour. The body's SHA-256 hash is stored.
+- Every URL you add is fetched once an hour. For HTML pages, the visible text is extracted, whitespace-normalized and hashed as a sorted set of lines (SHA-256) — so shuffled content blocks, rotating tokens and inline-style noise don't count as changes. Non-HTML responses are hashed as raw bytes.
 - On the next check, if the hash differs from the previous one, you get a Telegram message:
 
   > Hey!
@@ -201,7 +201,7 @@ website-monitor-bot/
 │   ├── config.py            # Loads env vars
 │   ├── database.py          # SQLite layer, scoped by Telegram ID
 │   ├── handlers.py          # All command handlers + /deleteurl conversation
-│   ├── monitor.py           # HTTP fetch + SHA-256 hashing
+│   ├── monitor.py           # HTTP fetch + normalized text hashing
 │   └── scheduler.py         # Hourly check loop, sends Telegram notifications
 └── data/                    # Created at runtime, holds bot.db (Docker volume)
 ```
@@ -210,17 +210,11 @@ website-monitor-bot/
 
 ## Known limitations & tuning notes
 
-1. **Hash-based change detection is sensitive.** A SHA-256 of the response body will report a change for *anything* — a CSRF token rotation, an ad slot, a "last updated 3 minutes ago" timestamp. This is a deliberate keep-it-simple design choice.
-
-   If you find a particular site is too noisy, refine `monitor.py` to extract a stable subset before hashing — for example, parse the HTML with BeautifulSoup and hash only the text inside a specific selector:
-
-   ```python
-   from bs4 import BeautifulSoup
-   soup = BeautifulSoup(r.content, "html.parser")
-   stable = soup.select_one("main").get_text(strip=True)
-   return hashlib.sha256(stable.encode()).hexdigest()
-   ```
-   You'd add `beautifulsoup4` to `requirements.txt`.
+1. **Change detection works on visible text, not markup.** HTML is parsed with BeautifulSoup; scripts, styles and attributes are ignored, and the remaining text lines are deduplicated and sorted before hashing. Consequences:
+   - Sites that shuffle content blocks per request, rotate CSRF tokens or randomize inline styles do **not** trigger false alarms.
+   - A section that re-displays random excerpts of text that already exists elsewhere on the page (e.g. a "quotes" teaser) does not trigger either.
+   - Any added, removed or edited *text* still triggers — including a counter changing from `12` to `13`.
+   - Trade-offs: a change that *only* reorders text, or adds an exact duplicate of an existing line, is invisible. A visible timestamp ("last updated 3 minutes ago") still causes noise; refine `hash_html` in `monitor.py` with a site-specific selector if needed.
 
 2. **JavaScript-rendered pages are not executed.** This bot fetches raw HTML. Single-page apps that hydrate everything client-side will look identical every time. For those you'd need a headless browser (Playwright/Selenium) — out of scope here, but a sensible next step.
 
